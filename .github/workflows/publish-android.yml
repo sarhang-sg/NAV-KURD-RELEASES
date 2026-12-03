@@ -1,0 +1,57 @@
+name: Publish signed Android distribution
+run-name: Publish Build 110007 from ${{ inputs.source_commit }}
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      source_commit:
+        description: Verified Android release commit
+        type: string
+        required: true
+      apk_sha256:
+        description: SHA-256 from the signed private release
+        type: string
+        required: true
+      apk_bytes:
+        description: Byte count from the signed private release
+        type: string
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: immutable-distribution-110007
+  cancel-in-progress: false
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s tools -p 'test_*.py'
+  distribute:
+    needs: validate
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'sarhang-sg/NAV-KURD-RELEASES' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
+    env:
+      SOURCE_COMMIT: ${{ inputs.source_commit }}
+      APK_SHA256: ${{ inputs.apk_sha256 }}
+      APK_BYTES: ${{ inputs.apk_bytes }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Verify original APK identity and signature
+        env:
+          INPUT_APK_URL: ${{ secrets.NAV_KURD_APK_110007 }}
+        run: python3 tools/publish_android.py receive
+      - name: Publish only the verified assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/publish_android.py publish
+      - name: Verify anonymous APK and public update receipt
+        run: python3 tools/publish_android.py verify

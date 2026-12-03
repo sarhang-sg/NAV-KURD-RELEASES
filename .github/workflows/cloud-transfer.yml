@@ -39,18 +39,42 @@ jobs:
           echo "$SHA  $APK" | sha256sum -c -
           test "$(stat -c %s "$APK")" = 219645287
 
-          SIGNER=$(find "$ANDROID_HOME/build-tools" \
-            -type f -name apksigner | sort -V | tail -1)
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          test -n "$SDK"
+
+          if [ -n "${JAVA_HOME_17_X64:-}" ]; then
+            export JAVA_HOME="$JAVA_HOME_17_X64"
+            export PATH="$JAVA_HOME/bin:$PATH"
+          fi
+
+          SIGNER="$SDK/build-tools/35.0.0/apksigner"
+
+          if [ ! -x "$SIGNER" ]; then
+            sdkmanager "build-tools;35.0.0"
+          fi
 
           test -x "$SIGNER"
-          "$SIGNER" verify --print-certs "$APK" > cert.txt
 
-          ACTUAL=$(awk \
-            '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print toupper($NF)}' \
-            cert.txt)
+          "$SIGNER" verify --verbose --print-certs "$APK" | tee cert.txt
 
-          test "$ACTUAL" = "$CERT"
-          echo "Original APK signature verified."
+          python3 - <<'CERTPY'
+          import os
+          import re
+          from pathlib import Path
+
+          data = Path("cert.txt").read_text()
+          certs = re.findall(
+              r"Signer #\d+ certificate SHA-256 digest:\s*([0-9a-fA-F:]+)",
+              data
+          )
+          actual = [c.replace(":", "").upper() for c in certs]
+          expected = os.environ["CERT"].upper()
+
+          if actual != [expected]:
+              raise SystemExit("ERROR: APK certificate mismatch")
+
+          print("Original APK signature verified.")
+          CERTPY
 
       - name: Repair and upload APK
         shell: bash

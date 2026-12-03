@@ -1,0 +1,137 @@
+name: Secure APK Cloud Transfer
+
+on:
+  push:
+    branches:
+      - 'transfer-110006-*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: nav-kurd-transfer-110006
+  cancel-in-progress: false
+
+jobs:
+  transfer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      R: sarhang-sg/NAV-KURD-RELEASES
+      RID: '467933544'
+      TAG: v11.0.0-build.110006
+      APK: NAV-KURD-11.0.0.apk
+      SHA: 5ef7a834a21fff53eb3d06f5f5947de850d5f2f7f192f63c2c196b0cf4c25b20
+      CERT: A24575438CD4E1AFD611FE2EC8F72EEF70D5C11F3FE9BAEF0E75D576ECCE1246
+
+    steps:
+      - name: Download and verify official APK
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          curl -fL --retry 5 \
+            --connect-timeout 30 \
+            -o "$APK" \
+            "https://github.com/sarhang-sg/GEO-ANDROID/releases/download/$TAG/$APK"
+
+          echo "$SHA  $APK" | sha256sum -c -
+          test "$(stat -c %s "$APK")" = 219645287
+
+          SIGNER=$(find "$ANDROID_HOME/build-tools" \
+            -type f -name apksigner | sort -V | tail -1)
+
+          test -x "$SIGNER"
+          "$SIGNER" verify --print-certs "$APK" > cert.txt
+
+          ACTUAL=$(awk \
+            '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print toupper($NF)}' \
+            cert.txt)
+
+          test "$ACTUAL" = "$CERT"
+          echo "Original APK signature verified."
+
+      - name: Repair and upload APK
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          gh api "repos/$R/releases/$RID" > release.json
+          jq -e --arg tag "$TAG" \
+            '.tag_name == $tag and .prerelease == false and .target_commitish == "main"' \
+            release.json >/dev/null
+
+          gh api "repos/$R/releases/$RID/assets" > assets.json
+
+          jq -e 'all(.[]; .name == "NAV-KURD-11.0.0.apk" or .name == "DOWNLOAD-RECEIPT.json" or .name == "SHA256SUMS.txt")' \
+            assets.json >/dev/null
+
+          jq -e 'any(.[]; .name == "DOWNLOAD-RECEIPT.json" and .state == "uploaded" and .digest == "sha256:242ca16f3cfeb42646d0ac346c5a82c87fe50448c27d0cb152ffa03e4a473f1d")' \
+            assets.json >/dev/null
+
+          jq -e 'any(.[]; .name == "SHA256SUMS.txt" and .state == "uploaded" and .digest == "sha256:1e8de87a49d656329c8fe260acef7416fc9e5e3a1ca8fad3bb181b3dd9fcf8a6")' \
+            assets.json >/dev/null
+
+          if jq -e --arg sha "sha256:$SHA" \
+            'any(.[]; .name == "NAV-KURD-11.0.0.apk" and .state == "uploaded" and .digest == $sha and .size == 219645287)' \
+            assets.json >/dev/null; then
+            echo "Verified APK already uploaded."
+          else
+            jq -e '.draft == true' release.json >/dev/null
+
+            ID=$(jq -r \
+              '.[] | select(.name == "NAV-KURD-11.0.0.apk" and .state == "starter" and .digest == null) | .id' \
+              assets.json)
+
+            if [ -n "$ID" ]; then
+              gh api --method DELETE \
+                "repos/$R/releases/assets/$ID"
+            fi
+
+            gh api "repos/$R/releases/$RID/assets" \
+              --jq '.[].name' > names.txt
+
+            if grep -Fxq "$APK" names.txt; then
+              echo "Unexpected existing APK. Stopping safely."
+              exit 1
+            fi
+
+            curl -fS --connect-timeout 30 \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Content-Type: application/octet-stream" \
+              --data-binary "@$APK" \
+              "https://uploads.github.com/repos/$R/releases/$RID/assets?name=$APK" \
+              -o upload.json
+          fi
+
+          gh api "repos/$R/releases/$RID/assets" > final.json
+
+          jq -e --arg sha "sha256:$SHA" '
+            length == 3 and
+            any(.[]; .name == "NAV-KURD-11.0.0.apk" and .state == "uploaded" and .digest == $sha and .size == 219645287) and
+            any(.[]; .name == "DOWNLOAD-RECEIPT.json" and .state == "uploaded" and .digest == "sha256:242ca16f3cfeb42646d0ac346c5a82c87fe50448c27d0cb152ffa03e4a473f1d") and
+            any(.[]; .name == "SHA256SUMS.txt" and .state == "uploaded" and .digest == "sha256:1e8de87a49d656329c8fe260acef7416fc9e5e3a1ca8fad3bb181b3dd9fcf8a6")
+          ' final.json >/dev/null
+
+          if jq -e '.draft == true' release.json >/dev/null; then
+            gh api --method PATCH \
+              "repos/$R/releases/$RID" \
+              -F draft=false \
+              -f make_latest=false >/dev/null
+          fi
+
+      - name: Verify anonymous public download
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          curl -fL --retry 5 \
+            -o public.apk \
+            "https://github.com/$R/releases/download/$TAG/$APK"
+
+          echo "$SHA  public.apk" | sha256sum -c -
+
+          echo "SUCCESS: BUILD 110006"
+          echo "SIGNATURE VERIFIED"
+          echo "PUBLIC DOWNLOAD VERIFIED"

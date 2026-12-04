@@ -7,6 +7,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 
@@ -96,6 +97,17 @@ def release():
     return rows[0] if rows else None
 
 
+def await_release(predicate=lambda row: True, attempts=12):
+    # GitHub's release list can lag behind successful draft creation or upload.
+    for attempt in range(attempts):
+        row = release()
+        if row is not None and predicate(row):
+            return row
+        if attempt + 1 < attempts:
+            time.sleep(5)
+    raise ValueError('Release state did not become visible; resume the same immutable publication')
+
+
 def publish(folder, receipt):
     check(os.environ['GITHUB_REPOSITORY'].lower() == REPO.lower() and os.environ['GITHUB_REF'] == 'refs/heads/main', 'Wrong publication target')
     tip = json.loads(gh('api', f'repos/{REPO}'))
@@ -107,7 +119,7 @@ def publish(folder, receipt):
         gh('release','create',TAG,'-R',REPO,'--draft','--latest=false','--target',os.environ['GITHUB_SHA'],
            '--title',f'NAV KURD {VERSION} · Build {BUILD}','--notes',
            'Official signed update for com.navkurd.app. Includes navigation controls, shared two-wheeler routing and Sorani/English search.')
-        target = release()
+        target = await_release()
     check(target and not target['prerelease'], 'Expected stable or draft release')
     def existing(row):
         assets = row['assets']
@@ -121,7 +133,7 @@ def publish(folder, receipt):
     if missing:
         check(target['draft'], 'A published release is immutable')
         gh('release','upload',TAG,'-R',REPO,*(str(folder/n) for n in sorted(missing)))
-    target = release()
+    target = await_release(lambda row: existing(row) == FILES)
     check(existing(target) == FILES, 'Public asset set differs')
     if target['draft']:
         gh('api','--method','PATCH',f"repos/{REPO}/releases/{target['id']}",'-F','draft=false','-f','make_latest=true')

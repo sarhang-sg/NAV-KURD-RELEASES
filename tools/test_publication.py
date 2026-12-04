@@ -1,5 +1,6 @@
 import unittest
-from publish_android import APK, BASE, CERT, FILES, metadata, verify_signers
+from unittest.mock import patch
+from publish_android import APK, BASE, CERT, FILES, metadata, verify_signers, await_release
 
 
 class PublicationTests(unittest.TestCase):
@@ -25,3 +26,13 @@ class PublicationTests(unittest.TestCase):
                         'Signer #1 certificate SHA-256 digest: '+CERT+'\nSigner #2 certificate SHA-256 digest: '+CERT):
             with self.assertRaises(ValueError):
                 verify_signers(signing)
+
+    def test_wait_for_draft_visibility_and_upload(self):
+        draft = {'draft':True, 'assets':[]}
+        complete = {'draft':True, 'assets':['apk']}
+        with patch('publish_android.release', side_effect=[None,draft,complete]), patch('publish_android.time.sleep') as pause:
+            self.assertEqual(await_release(lambda row: bool(row['assets'])),complete)
+            self.assertEqual(pause.call_count,2)
+        with patch('publish_android.release',return_value=None), patch('publish_android.time.sleep'):
+            with self.assertRaises(ValueError):
+                await_release(attempts=2)

@@ -45,11 +45,16 @@ def metadata(commit, sha, size):
 
 
 def sdk_tools():
-    versions = Path(os.environ['ANDROID_HOME']) / 'build-tools'
-    installed = [d for d in versions.iterdir() if re.fullmatch(r'\d+\.\d+\.\d+', d.name)
-                 and (d/'apksigner').is_file() and (d/'aapt').is_file()]
-    check(installed, 'Android verification tools are unavailable')
-    return max(installed, key=lambda p:tuple(map(int,p.name.split('.'))))
+    # Match the independently verified Build 110006 transfer toolchain.
+    sdk = Path(os.environ['ANDROID_HOME']) / 'build-tools' / '35.0.0'
+    check((sdk/'apksigner').is_file() and (sdk/'aapt').is_file(),
+          'Pinned Android 35.0.0 verification tools are unavailable')
+    return sdk
+
+
+def verify_signers(signing):
+    signers = re.findall(r'Signer #\d+ certificate SHA-256 digest:\s*([a-fA-F0-9:]+)', signing)
+    check([s.replace(':','').upper() for s in signers] == [CERT], 'APK signing certificate differs')
 
 
 class NoRedirects(HTTPRedirectHandler):
@@ -73,8 +78,7 @@ def receive(folder, receipt):
     check(apk.stat().st_size == size and digest(apk) == receipt['files']['apk']['sha256'], 'APK bytes differ')
     sdk = sdk_tools()
     signing = subprocess.check_output([sdk/'apksigner','verify','--verbose','--print-certs',apk], text=True)
-    signers = re.findall(r'^Signer #\d+ certificate SHA-256 digest:\s*([a-fA-F0-9:]+)\s*$',signing,re.M)
-    check([s.replace(':','').upper() for s in signers] == [CERT], 'APK signing certificate differs')
+    verify_signers(signing)
     info = subprocess.check_output([sdk/'aapt','dump','badging',apk], text=True)
     package = re.search(r"^package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'", info, re.M)
     check(package and package.groups() == ('com.navkurd.app', str(BUILD), VERSION), 'APK manifest identity differs')

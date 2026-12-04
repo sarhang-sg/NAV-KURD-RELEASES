@@ -45,6 +45,18 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
+      - name: Prepare the pinned APK verification toolchain
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test -d "${JAVA_HOME_17_X64:?Java 17 required}"
+          printf 'JAVA_HOME=%s\n' "$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          printf '%s/bin\n' "$JAVA_HOME_17_X64" >> "$GITHUB_PATH"
+          if [[ ! -x "$ANDROID_HOME/build-tools/35.0.0/apksigner" || ! -x "$ANDROID_HOME/build-tools/35.0.0/aapt" ]]; then
+            export JAVA_HOME="$JAVA_HOME_17_X64"
+            export PATH="$JAVA_HOME/bin:$PATH"
+            sdkmanager "build-tools;35.0.0"
+          fi
       - name: Verify original APK identity and signature
         env:
           INPUT_APK_URL: ${{ secrets.NAV_KURD_APK_110007 }}

@@ -1,5 +1,5 @@
 name: Publish signed Android distribution
-run-name: Publish Build 110007 from ${{ inputs.source_commit }}
+run-name: Publish Build 110008 from ${{ inputs.source_commit }}
 on:
   pull_request:
     branches: [main]
@@ -20,7 +20,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: immutable-distribution-110007
+  group: immutable-distribution-110008
   cancel-in-progress: false
 jobs:
   validate:
@@ -59,7 +59,7 @@ jobs:
           fi
       - name: Verify original APK identity and signature
         env:
-          INPUT_APK_URL: ${{ secrets.NAV_KURD_APK_110007 }}
+          INPUT_APK_URL: ${{ secrets.NAV_KURD_APK_110008 }}
         run: python3 tools/publish_android.py receive
       - name: Publish only the verified assets
         env:

@@ -13,7 +13,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 
 REPO = 'sarhang-sg/NAV-KURD-RELEASES'
 VERSION = '11.0.0'
-BUILD = 110008
+BUILD = 110009
 TAG = f'v{VERSION}-build.{BUILD}'
 APK = f'NAV-KURD-{VERSION}.apk'
 CERT = 'A24575438CD4E1AFD611FE2EC8F72EEF70D5C11F3FE9BAEF0E75D576ECCE1246'
@@ -152,7 +152,7 @@ def verify_public(receipt, latest):
 
 
 def main():
-    folder = Path(os.environ['RUNNER_TEMP'])/'nav-kurd-110008'
+    folder = Path(os.environ['RUNNER_TEMP'])/'nav-kurd-110009'
     folder.mkdir(exist_ok=True)
     receipt, latest = metadata(os.environ['SOURCE_COMMIT'],os.environ['APK_SHA256'],int(os.environ['APK_BYTES']))
     if sys.argv[1:] == ['receive']:

@@ -10,7 +10,7 @@ class PublicationTests(unittest.TestCase):
         self.assertEqual(receipt['files']['apk']['sha256'], update['apkSha256'])
         self.assertEqual(update['artifact']['url'], BASE + APK)
         self.assertEqual(update['artifact']['signingCertificateSha256'], CERT)
-        self.assertEqual(update['versionCode'], 110008)
+        self.assertEqual(update['versionCode'], 110009)
         self.assertEqual(FILES, {APK, 'latest.json', 'DOWNLOAD-RECEIPT.json', 'SHA256SUMS.txt'})
 
     def test_rejects_unpinned_or_malformed_inputs(self):
